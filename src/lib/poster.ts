@@ -52,8 +52,8 @@ export async function savePoster({ lift, model, frame, finding, asOf, unit, samp
   lines.forEach((line, i) => text(line, EDGE, 98 + size * 1.25 + i * size * 1.1, "--ink"));
 
   const { range } = model;
-  const top = 98 + size * 1.25 + lines.length * size * 1.1 + 6;
-  const box = { left: 134, top, width: W - EDGE - 134, height: 1080 - top };
+  const top = 98 + size * 1.25 + lines.length * size * 1.1 + 14;
+  const box = { left: 134, top, width: W - EDGE - 134, height: 1000 - top };
   const x = scaleX(range, box);
   const y = scaleY(frame, box);
   const bottom = box.top + box.height;
@@ -66,6 +66,7 @@ export async function savePoster({ lift, model, frame, finding, asOf, unit, samp
     c.stroke();
   };
   font(400, 26);
+  text(unit, box.left - 14, box.top - 8, "--ink-2", "right");
   for (const t of weightTicks(frame, unit, 5)) {
     rule(y(t.kg), "--rule", 2);
     text(t.label, box.left - 14, y(t.kg) + 9, "--ink-2", "right");
@@ -91,28 +92,57 @@ export async function savePoster({ lift, model, frame, finding, asOf, unit, samp
   for (let r = range.from; r <= range.to; r++)
     text(r === range.to && range.open ? `${r}+` : String(r), x(r), bottom + 40, "--ink-2", "center");
 
+  const barsAt = bottom + 104;
+  const tallest = Math.max(1, ...model.recent.slice(range.from - 1));
+  text("sets", box.left - 14, barsAt, "--ink-2", "right");
+  rule(barsAt, "--rule", 2);
+  model.recent.forEach((n, i) => {
+    if (!n || i + 1 < range.from) return;
+    const w = Math.min(36, (box.width / (range.to - range.from + 1)) * 0.62);
+    const h = Math.max(5, (n / tallest) * 48);
+    c.fillStyle = color("--ink-2");
+    c.globalAlpha = 0.6;
+    c.beginPath();
+    c.roundRect(x(i + 1) - w / 2, barsAt - h, w, h, [Math.min(6, h), Math.min(6, h), 0, 0]);
+    c.fill();
+    c.globalAlpha = 1;
+  });
+
   font(700, 28);
-  for (const l of edgeLabels(model, frame, box, finding.quiet, 14.5, {
-    newest: (s) => `${weight(s.kg, unit)} × ${s.reps}, ${formatDay(s.day, false)}`,
+  for (const l of edgeLabels(model, frame, box, finding.focus, finding.quiet, 14.5, {
+    record: (s) => `${weight(s.kg, unit)} × ${s.reps}, ${formatDay(s.day, asOf - s.day > 300)}`,
     since: (d) => `since ${formatDay(d, asOf - d > 300)}`,
   })) {
+    c.fillStyle = c.strokeStyle = color("--ink");
+    c.lineWidth = 2;
+    c.beginPath();
+    c.arc(l.dot.x, l.dot.y, 7, 0, 2 * Math.PI);
+    c.fill();
+    if (l.leader) {
+      c.beginPath();
+      c.moveTo(l.dot.x, l.y + 8);
+      c.lineTo(l.dot.x, l.dot.y);
+      c.stroke();
+    }
     c.strokeStyle = color("--paper");
     c.lineWidth = 8;
-    c.textAlign = "center";
+    c.textAlign = "left";
     c.strokeText(l.text, l.x, l.y);
-    text(l.text, l.x, l.y, "--ink", "center");
+    text(l.text, l.x, l.y, "--ink");
   }
 
   font(400, 24);
   const step = room / BANDS.length;
   BANDS.forEach((b, i) => {
     c.fillStyle = color(`--band-${i}`);
-    c.fillRect(EDGE + i * step, 1182, step, 20);
-    text(b.label, EDGE + i * step, 1234);
+    c.fillRect(EDGE + i * step, 1172, step, 20);
+    text(b.label, EDGE + i * step, 1220);
   });
-  text(`How long ago each record was set. Weights in ${unit}. As of ${formatDay(asOf)}.`, EDGE, 1290);
+  text("Colour: when each record was set. Bars: sets in the last 8 weeks.", EDGE, 1264);
+  const lower = model.form.some((h, i) => i + 1 >= range.from && h && h.kg < (model.record[i]?.kg ?? 0));
+  text(`${lower ? "Dashed: best of the last 8 weeks. " : ""}As of ${formatDay(asOf)}.`, EDGE, 1300);
   font(700, 24);
-  text("Contour for Hevy", W - EDGE, 1290, "--ink", "right");
+  text("Contour for Hevy", W - EDGE, 1300, "--ink", "right");
 
   const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/png"));
   if (!blob) throw new Error("Could not draw the image");

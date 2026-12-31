@@ -94,7 +94,8 @@ const MAX_COLUMNS = 20;
 /**
  * The rep counts worth drawing: the shortest to the longest set that is part of this lifter's
  * training, meaning 3 workouts in their last year on the lift, or 2% of all of them. A stray
- * all-out set of 25 would otherwise stretch the map and end it in a false cliff.
+ * all-out set of 25 would otherwise stretch the map and end it in a false cliff. The heaviest
+ * set ever always has its place, even a one-off single.
  */
 export function repRange(sets: SetRecord[]): RepRange {
   const lastYear = (sets[sets.length - 1]?.day ?? 0) - 365;
@@ -106,6 +107,8 @@ export function repRange(sets: SetRecord[]): RepRange {
   const reps = usual.length ? usual : all;
   let from = reps[0] ?? 1;
   let to = reps.findLast((r) => r < from + MAX_COLUMNS) ?? MIN_COLUMNS;
+  const heaviest = sets.reduce<SetRecord | null>((top, s) => (!top || s.kg > top.kg ? s : top), null);
+  from = Math.min(from, heaviest?.reps ?? from);
   // Someone who only does fives still gets a map, not a single bar.
   from = Math.max(1, Math.min(from, to - MIN_COLUMNS + 1));
   to = Math.max(to, from + MIN_COLUMNS - 1);
@@ -120,4 +123,12 @@ export function recentSets(sets: SetRecord[], maxReps: number, asOf: number): nu
     if (s.day > asOf - FORM_DAYS) counts[Math.min(s.reps, maxReps) - 1]++;
   }
   return counts;
+}
+
+/** The rep count in a stretch whose record is newest, nearest the middle if several share it. */
+export function lastMove(record: Holder[], stretch: number[]): number | null {
+  if (!stretch.length) return null;
+  const middle = (stretch[0] + stretch[stretch.length - 1]) / 2;
+  const day = (r: number) => record[r - 1]?.day ?? -Infinity;
+  return stretch.toSorted((a, b) => day(b) - day(a) || Math.abs(a - middle) - Math.abs(b - middle))[0];
 }

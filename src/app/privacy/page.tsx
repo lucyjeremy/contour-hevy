@@ -26,7 +26,7 @@ export default function Privacy() {
           Your Hevy access keys, user ID and username, in an encrypted cookie in this browser. The server holds new keys in memory
           for up to 5 minutes while they are renewed. Contour has no database.
         </li>
-        <li>Your unit choice, any sets you put back on the map, and whether you have seen the opening animation, in this browser.</li>
+        <li>Your unit choice, any sets you put back on the map, whether you have seen the opening animation, and whether you are connected, in this browser.</li>
         <li>
           The company that hosts Contour&apos;s server handles these requests and may keep short-term request logs, including your IP
           address.

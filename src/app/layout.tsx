@@ -16,7 +16,15 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Runs before the first paint. See useAccount for the other half. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{if(localStorage.getItem("contour-connected"))document.documentElement.dataset.returning=""}catch{}`,
+          }}
+        />
+      </head>
       <body>{children}</body>
     </html>
   );

@@ -9,6 +9,8 @@ const RETURN_MESSAGES: Record<string, string> = {
   failed: "Hevy didn't finish connecting. Try the button again.",
   unavailable: "Connecting to Hevy isn't switched on for this copy of Contour yet. The sample map works.",
 };
+/** Set while connected, so the next visit can wait for the lifter's own map instead of flashing the sample. */
+export const RETURNING = "contour-connected";
 const NO_STORAGE = "This browser is blocking storage, so Contour can't keep your workouts here.";
 
 /** Who is connected, their workouts in this browser, and what to tell them about loading. */
@@ -31,7 +33,10 @@ export function useAccount(onWipe: () => void) {
       });
       onWipe();
       setLog(null);
-      if (signedOut) setUser(null);
+      if (signedOut) {
+        setUser(null);
+        localStorage.removeItem(RETURNING);
+      }
       setNotice(
         signedOut
           ? message
@@ -51,6 +56,10 @@ export function useAccount(onWipe: () => void) {
         if (!signal.aborted) setProgress(`Loading page ${page} of ${count} from Hevy`);
       }).catch(() => "failed" as const);
       if (signal.aborted) return;
+      if (result === "signed-out") {
+        await disconnect("You're signed out of Contour in this browser, so your workouts were removed from it.");
+        return;
+      }
       if (result === "revoked") {
         await disconnect("Hevy says Contour is no longer connected, so your workouts were removed from this browser.");
         return;
@@ -86,7 +95,16 @@ export function useAccount(onWipe: () => void) {
       if (!me?.user) {
         // The cookie ran out or was cleared, so nobody can press Disconnect for this data any more.
         if (me?.available) await wipeLocal().catch(() => {});
-        if (!gone) setChecked(true);
+        if (gone) return;
+        // This page can come back from the cache still holding someone's map.
+        if (me?.available) {
+          setUser(null);
+          setLog(null);
+          onWipe();
+          localStorage.removeItem(RETURNING);
+        }
+        setProgress(null);
+        setChecked(true);
         return;
       }
       const stored = await loadLocal(me.user.id).catch(() => null);
@@ -94,13 +112,19 @@ export function useAccount(onWipe: () => void) {
       setUser(me.user);
       setLog(stored);
       setChecked(true);
+      localStorage.setItem(RETURNING, "1");
       await refresh(me.user.id);
     })();
     return () => {
       gone = true;
       running.current?.abort();
     };
-  }, [refresh]);
+  }, [refresh, onWipe]);
+
+  // After the commit that put the right map in place, not before it.
+  useEffect(() => {
+    if (checked) document.documentElement.removeAttribute("data-returning");
+  }, [checked]);
 
   return { checked, user, log, progress, notice, refresh, disconnect };
 }

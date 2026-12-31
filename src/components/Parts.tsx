@@ -3,15 +3,18 @@ import { areaPath, linePath, type Box, type Frame, type MapModel } from "@/lib/g
 import type { Lift, Unit } from "@/lib/types";
 import { formatDay, toUnit, weight } from "@/lib/units";
 
-const MINI: Box = { left: 0, top: 0, width: 220, height: 124 };
+const MINI: Box = { left: 0, top: 4, width: 220, height: 112 };
 
 export function MiniMap({ model, frame }: { model: MapModel; frame: Frame }) {
   return (
-    <svg className="mini" viewBox={`0 0 ${MINI.width} ${MINI.height}`} aria-hidden="true">
+    <svg className="mini" viewBox={`0 0 ${MINI.width} 138`} aria-hidden="true">
       {model.bands.map((line, i) => (
         <path key={i} className="band" style={{ fill: `var(--band-${i})` }} d={areaPath(line, model.range, frame, MINI)} />
       ))}
       <path className="edge" d={linePath(model.record, model.range, frame, MINI)} />
+      <line x1={0} x2={MINI.width} y1={116} y2={116} />
+      <text x={0} y={134}>{model.range.from}</text>
+      <text x={MINI.width} y={134} textAnchor="end">{model.range.to}{model.range.open && "+"} reps</text>
     </svg>
   );
 }
@@ -19,7 +22,7 @@ export function MiniMap({ model, frame }: { model: MapModel; frame: Frame }) {
 export function Legend() {
   return (
     <div className="legend">
-      <p>How long ago you set each record</p>
+      <p>When you set each record</p>
       <ol>
         {BANDS.map((b, i) => (
           <li key={b.label}>
@@ -28,7 +31,7 @@ export function Legend() {
           </li>
         ))}
       </ol>
-      <p className="dash"><i />Your best in the last 8 weeks, where it&apos;s below the record</p>
+      <p className="dash"><i />Best of the last 8 weeks, if lower</p>
     </div>
   );
 }

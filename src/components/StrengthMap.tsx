@@ -14,6 +14,8 @@ type Props = {
   lift: Lift;
   model: MapModel;
   frame: Frame;
+  /** The rep count the lift opens on, which gets the main label. */
+  focus: number | null;
   quiet: number[];
   asOf: number;
   unit: Unit;
@@ -25,22 +27,22 @@ type Props = {
 
 const BARS = 26;
 
-export function StrengthMap({ lift, model, frame: goal, quiet, asOf, unit, reps, onReps, bare }: Props) {
-  const [ref, { width, windowHeight }] = useSize(760);
+export function StrengthMap({ lift, model, frame: goal, focus, quiet, asOf, unit, reps, onReps, bare }: Props) {
+  const [ref, { width, windowHeight, text }] = useSize(760);
   const [hover, setHover] = useState<number | null>(null);
   const frame = { lo: useEased(goal.lo, lift.id), hi: useEased(goal.hi, lift.id) };
   const { range, record, form, recent } = model;
   const count = range.to - range.from + 1;
   // On a laptop the whole map should fit on the first screen, under the intro.
-  const height = Math.round(Math.max(330, Math.min(470, width * 0.6, windowHeight - 372)));
+  const height = Math.round(Math.max(322, Math.min(470, width * 0.6, windowHeight - 352)) + 60 * (text - 1));
   const box: Box = useMemo(
-    () => ({ left: 42, top: 8, width: Math.max(width - 44, 100), height: height - 90 }),
-    [width, height],
+    () => ({ left: 42 * text, top: 20 * text, width: Math.max(width - 42 * text - 2, 100), height: height - 26 - 76 * text }),
+    [width, height, text],
   );
   const x = scaleX(range, box);
   const y = scaleY(frame, box);
   const bottom = box.top + box.height;
-  const barsAt = bottom + 26 + BARS;
+  const barsAt = bottom + 26 * text + BARS;
   const column = box.width / count;
 
   const active = Math.min(Math.max(hover ?? reps, range.from), range.to);
@@ -63,15 +65,17 @@ export function StrengthMap({ lift, model, frame: goal, quiet, asOf, unit, reps,
       value: weight(held.kg, unit),
       rest: [
         `Set ${formatDay(held.day)}${held.reps === active ? "" : ` in a set of ${held.reps}`}${before ? `, was ${toUnit(before, unit)}` : ""}.`,
-        `Last 8 weeks: ${plural(sets, "set")}${now ? `, best ${toUnit(now.kg, unit)}` : ""}.`,
+        sets
+          ? `Last 8 weeks: ${plural(sets, "set")}${now ? `, best ${toUnit(now.kg, unit)}` : ""}.`
+          : `Last 8 weeks: no sets of ${active}${now ? `, but ${weight(now.kg, unit)} in a longer set` : ""}.`,
       ].join(" "),
     };
   }, [active, held, lift, asOf, form, recent, unit]);
 
   const labels = bare
     ? []
-    : edgeLabels(model, frame, box, quiet, 7.4, {
-        newest: (s) => `${weight(s.kg, unit)} × ${s.reps}, ${formatDay(s.day, false)}`,
+    : edgeLabels(model, frame, box, focus, quiet, 7.4 * text, {
+        record: (s) => `${weight(s.kg, unit)} × ${s.reps}, ${formatDay(s.day, asOf - s.day > 300)}`,
         since: (d) => `since ${formatDay(d, asOf - d > 300)}`,
       });
 
@@ -102,6 +106,7 @@ export function StrengthMap({ lift, model, frame: goal, quiet, asOf, unit, reps,
         }}
       >
         <g className="grid">
+          <text x={box.left - 8} y={box.top - 8} textAnchor="end">{unit}</text>
           {weightTicks(frame, unit, 5).map((t) => (
             <g key={t.label}>
               <line x1={box.left} x2={box.left + box.width} y1={y(t.kg)} y2={y(t.kg)} />
@@ -123,22 +128,29 @@ export function StrengthMap({ lift, model, frame: goal, quiet, asOf, unit, reps,
           </>
         )}
         {labels.map((l) => (
-          <text key={l.text} className="edge-label" x={l.x} y={l.y} textAnchor="middle">{l.text}</text>
+          <g key={l.text} className="edge-label">
+            {l.leader && <line x1={l.dot.x} x2={l.dot.x} y1={l.y + 4} y2={l.dot.y} />}
+            <circle cx={l.dot.x} cy={l.dot.y} r={3} />
+            <text x={l.x} y={l.y}>{l.text}</text>
+          </g>
         ))}
+        {bare && (
+          <text className="clock" x={box.left + box.width - 4} y={box.top + 34} textAnchor="end">{formatDay(asOf)}</text>
+        )}
 
         <line className="base" x1={box.left} x2={box.left + box.width} y1={bottom} y2={bottom} />
         <g className="grid">
-          <text x={box.left - 8} y={bottom + 18} textAnchor="end">reps</text>
+          <text x={box.left - 8} y={bottom + 18 * text} textAnchor="end">reps</text>
           {Array.from({ length: count }, (_, i) => range.from + i)
-            .filter((r) => (range.to - r) % (column < 21 ? 2 : 1) === 0)
+            .filter((r) => (range.to - r) % (column < 21 * text ? 2 : 1) === 0)
             .map((r) => (
-              <text key={r} x={x(r)} y={bottom + 18} textAnchor="middle" className={r === active && !bare ? "on" : undefined}>
+              <text key={r} x={x(r)} y={bottom + 18 * text} textAnchor="middle" className={r === active && !bare ? "on" : undefined}>
                 {name(r)}
               </text>
             ))}
           <text x={box.left - 8} y={barsAt} textAnchor="end">sets</text>
           <line x1={box.left} x2={box.left + box.width} y1={barsAt} y2={barsAt} />
-          <text x={box.left} y={barsAt + 20}>Bars: your sets in the last 8 weeks</text>
+          <text x={box.left} y={barsAt + 20 * text}>Bars: your sets in the last 8 weeks</text>
         </g>
         <g className="bars">
           {recent.map((n, i) => {

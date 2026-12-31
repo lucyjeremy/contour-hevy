@@ -48,7 +48,7 @@ export const wipeLocal = () => deleteDB(NAME);
 export const alone = async <T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> =>
   await navigator.locks.request(LOCK, { signal }, work);
 
-export type SyncResult = "done" | "limited" | "revoked" | "failed";
+export type SyncResult = "done" | "limited" | "signed-out" | "revoked" | "failed";
 type Progress = (page: number, pageCount: number) => void;
 
 export const sync = (userId: string, signal: AbortSignal, onProgress: Progress) =>
@@ -65,7 +65,7 @@ async function run(userId: string, signal: AbortSignal, onProgress: Progress): P
     const resume = since ? undefined : await db.get("meta", "nextPage");
     const query = since ? `?since=${encodeURIComponent(since)}` : resume ? `?page=${resume}` : "";
     const res = await fetch(`/api/sync${query}`, { signal });
-    if (res.status === 401) return "revoked";
+    if (res.status === 401) return (await res.text()) === "revoked" ? "revoked" : "signed-out";
     if (!res.ok || !res.body) return "failed";
 
     let startedAt = "";

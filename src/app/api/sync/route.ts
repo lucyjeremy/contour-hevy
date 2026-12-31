@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   if (since && Number.isNaN(Date.parse(since))) return new Response("Bad since", { status: 400 });
 
   const session = await readSession();
-  if (!session?.userId) return new Response("Not connected", { status: 401 });
+  if (!session?.userId) return new Response("signed-out", { status: 401 });
   const userId = session.userId;
 
   let token: string;
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
   } catch (error) {
     if (error instanceof Revoked) {
       session.destroy();
-      return new Response("Not connected", { status: 401 });
+      return new Response("revoked", { status: 401 });
     }
     return new Response("Hevy did not answer", { status: 502 });
   }

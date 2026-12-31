@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { findingFor } from "./finding";
+import { earlierChapter, findingFor, overview } from "./finding";
 import { bandLines, bandOf, formLine, milestones, recordLine, repRange } from "./frontier";
-import { edgeLabels, frames, mapModel } from "./geometry";
+import { edgeLabels, frames, linePath, mapModel, weightTicks } from "./geometry";
 import { buildLibrary } from "./lifts";
 import { splitSuspects } from "./quality";
 import { SAMPLE_END, sampleData } from "./sample";
@@ -103,6 +103,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 describe("finding", () => {
   // Reads the sentence back and checks it against the raw sets, without the code that wrote it.
+  const read = new Set<string>();
   const check = (l: Lift, asOf: number) => {
     const range = repRange(l.sets);
     const f = findingFor(l, range, asOf, "kg");
@@ -118,6 +119,7 @@ describe("finding", () => {
     for (const r of columns) expect((bands[0][r - 1]?.kg ?? 0) > (bands[2][r - 1]?.kg ?? 0), why).toBe(f.fresh.includes(r));
 
     const at = headline.match(/^New records? at ([\d– and]+) reps?\./);
+    if (at) read.add("at");
     if (at) {
       const said = at[1].split(" and ").flatMap((part) => {
         const [a, b = a] = part.split("–").map(Number);
@@ -125,25 +127,59 @@ describe("finding", () => {
       });
       expect(said, why).toEqual(columns.filter(isNew));
     }
+    const except = headline.match(/^New records at (\d+)–(\d+) reps, except (\d+)\.$/);
+    if (except) read.add("except");
+    if (except) {
+      const [a, b, gap] = except.slice(1).map(Number);
+      for (const r of columns) expect(isNew(r), why).toBe(r >= a && r <= b && r !== gap);
+    }
+    if (f.focus !== null) expect(columns, why).toContain(f.focus);
+    if (f.focus !== null && f.fresh.length) expect(f.fresh, why).toContain(f.focus);
     const nothing = headline.match(/Nothing new at (\d+)(?:–(\d+))? reps? since (\d+) (\w+)(?: (\d+))?\./);
+    if (nothing) read.add("nothing");
     if (nothing) {
       const [a, b] = [Number(nothing[1]), Number(nothing[2] ?? nothing[1])];
       const since = Date.UTC(Number(nothing[5] ?? new Date(asOf * 864e5).getUTCFullYear()), MONTHS.indexOf(nothing[4]), Number(nothing[3])) / 864e5;
       for (let r = a; r <= b; r++) expect(best(r, asOf), why).toBe(best(r, since));
     }
     const under = headline.match(/No sets under (\d+) reps in/);
+    if (under) read.add("under");
     if (under) expect(recent(1, Number(under[1]) - 1), why).toBe(0);
     const over = headline.match(/No sets over (\d+) reps in/);
+    if (over) read.add("over");
     if (over) expect(recent(Number(over[1]) + 1, 99), why).toBe(0);
     const of = headline.match(/No sets of (\d+)(?:–(\d+))? reps in/);
+    if (of) read.add("of");
     if (of) expect(recent(Number(of[1]), Number(of[2] ?? of[1])), why).toBe(0);
+    const lastOne = f.detail?.match(/The last one was on (\d+) (\w+) (\d+)\./) ?? headline.match(/You started on (\d+) (\w+)(?: (\d+))?\./);
+    if (lastOne) {
+      const said = Date.UTC(Number(lastOne[3] ?? new Date(asOf * 864e5).getUTCFullYear()), MONTHS.indexOf(lastOne[2]), Number(lastOne[1])) / 864e5;
+      const days = l.sets.map((s) => s.day).filter((d) => d <= asOf);
+      expect(said, why).toBe(/started/.test(headline) ? days[0] : days[days.length - 1]);
+    }
     if (/^No sets in/.test(headline)) expect(recent(1, 99), why).toBe(0);
     if (/^New records at every/.test(headline)) expect(columns.every(isNew), why).toBe(true);
-    if (/^No new record since/.test(headline)) expect(columns.some(isNew), why).toBe(false);
+    const some = headline.match(/^New records at (\d+) of (\d+) rep counts\./);
+    if (some) read.add("some");
+    if (some) expect([Number(some[1]), Number(some[2])], why).toEqual([columns.filter(isNew).length, columns.length]);
+    const still = headline.match(/^No new record (?:at (\d+)(?:–(\d+))? reps )?since (\d+) (\w+)(?: (\d+))?\./);
+    if (still) read.add("still");
+    if (still) {
+      const since = Date.UTC(Number(still[5] ?? new Date(asOf * 864e5).getUTCFullYear()), MONTHS.indexOf(still[4]), Number(still[3])) / 864e5;
+      const [a, b] = still[1] ? [Number(still[1]), Number(still[2] ?? still[1])] : [1, 40];
+      for (let r = a; r <= b; r++) expect(best(r, asOf), why).toBe(best(r, Math.max(since, still[1] ? 0 : asOf - 91)));
+      expect(columns.some((r) => best(r, since) > best(r, since - 1)), why).toBe(true);
+    }
+    const tile = f.short.match(/^New at ([\d– and]+) reps?$/);
+    if (tile) read.add("tile");
+    if (tile) expect(at?.[1] ?? tile[1], why).toBe(tile[1]);
     const change = f.detail?.match(/: ([\d.]+) to ([\d.]+) kg at (\d+) rep/);
+    if (change) read.add("change");
     if (change) {
-      expect(best(Number(change[3]), asOf - 182), why).toBe(Number(change[1]));
-      expect(best(Number(change[3]), asOf), why).toBe(Number(change[2]));
+      const [was, now, reps] = change.slice(1).map(Number);
+      expect([best(reps, asOf - 182), best(reps, asOf)], why).toEqual([was, now]);
+      const pool = f.fresh.length ? f.fresh : columns;
+      for (const r of pool) if (best(r, asOf - 182)) expect(best(r, asOf) / best(r, asOf - 182), why).toBeLessThanOrEqual(now / was + 1e-9);
     }
     expect(headline).not.toMatch(/undefined|NaN|Infinity/);
     return f;
@@ -158,8 +194,21 @@ describe("finding", () => {
         if (asOf >= l.sets[0].day) states.add(check(l, asOf).state);
     }
     expect([...states].sort()).toEqual(["across", "partly", "quiet", "resting", "started"]);
+    // Every kind of claim came up, so none of the checks above sat idle.
+    expect([...read].sort()).toEqual(["at", "change", "except", "nothing", "of", "over", "some", "still", "tile", "under"]);
   });
 
+  it("never denies a record set outside the usual rep counts", () => {
+    const usual = Array.from({ length: 60 }, (_, i) => set(i * 5, 80, 5 + (i % 3)));
+    const withSingle = [...usual, set(297, 120, 1)];
+    const l = lift(withSingle);
+    expect(repRange(l.sets).from).toBe(1);
+    expect(check(l, 297).headline[0]).toMatch(/^New record at 1 rep\./);
+    // One very long set is too rare to draw, so the sentence limits itself to what is.
+    const long = lift([...usual, set(297, 60, 25)]);
+    expect(repRange(long.sets).to).toBe(7);
+    expect(check(long, 297).headline[0]).toMatch(/^No new record at 3–7 reps since/);
+  });
   it("tells not trained apart from stuck in the sample", () => {
     const { workouts, templates } = sampleData();
     const { lifts } = buildLibrary(workouts, templates);
@@ -167,6 +216,20 @@ describe("finding", () => {
     expect(say("S-SQUAT")).toMatch(/^New records at .* No sets under \d reps in the last 8 weeks\.$/);
     expect(say("S-BENCH")).toMatch(/^New records at .* No sets over \d reps in the last 8 weeks\.$/);
     expect(say("S-ROW")).toMatch(/^No new record since/);
+  });
+  it("finds the squat's earlier chapter, with nothing in common with today", () => {
+    const { workouts, templates } = sampleData();
+    const l = buildLibrary(workouts, templates).lifts.find((x) => x.id === "S-SQUAT")!;
+    const day = earlierChapter(l, repRange(l.sets), SAMPLE_END, "kg")!;
+    const [then, now] = [check(l, day), check(l, SAMPLE_END)];
+    expect(then.fresh.filter((r) => now.fresh.includes(r))).toEqual([]);
+    expect([then.side, now.side]).toEqual(["heavy", "high"]);
+  });
+  it("counts every moving lift once in the overview", () => {
+    const all = Array.from({ length: 60 }, (_, i) => randomLift(i + 1)).map((l) => findingFor(l, repRange(l.sets), l.sets[l.sets.length - 1].day, "kg"));
+    const [total, , ...parts] = overview(all).match(/\d+/g)!.map(Number);
+    expect(total).toBe(all.filter((f) => f.fresh.length).length);
+    expect(parts.reduce((a, b) => a + b)).toBe(total);
   });
   it("speaks of weighted sets when bodyweight sets are left out", () => {
     const l = lift([set(1, 10, 5), set(50, 12.5, 5), set(100, 15, 5)], { addedWeight: true });
@@ -186,16 +249,40 @@ describe("frame", () => {
       for (const frame of [both.whole, both.close]) {
         for (const h of model.record.slice(range.from - 1)) if (h) expect(h.kg).toBeGreaterThan(frame.lo);
         expect(frame.hi).toBeGreaterThan(model.record[range.from - 1]!.kg);
-        const quiet = findingFor(l, range, end, "kg").quiet;
-        const labels = edgeLabels(model, frame, box, quiet, 7.4, { newest: (s) => `${s.kg} kg × ${s.reps}, 24 Dec`, since: () => "since 24 Dec 2025" });
+        const { focus, quiet } = findingFor(l, range, end, "kg");
+        const labels = edgeLabels(model, frame, box, focus, quiet, 7.4, { record: (s) => `${s.kg} kg × ${s.reps}, 24 Dec`, since: () => "since 24 Dec 2025" });
         expect(labels.length).toBeGreaterThan(0);
         for (const t of labels) {
-          const half = (t.text.length * 7.4) / 2;
-          expect(t.x - half).toBeGreaterThanOrEqual(box.left);
-          expect(t.x + half).toBeLessThanOrEqual(box.left + box.width);
+          expect(t.x).toBeGreaterThanOrEqual(box.left);
+          expect(t.x + t.text.length * 7.4).toBeLessThanOrEqual(box.left + box.width);
           expect(t.y).toBeGreaterThan(box.top);
+          // Nothing of the line comes above the bottom of the text, anywhere under it.
+          const points = [...linePath(model.record, range, frame, box).matchAll(/[ML](\S+) (\S+?)(?=[ML]|$)/g)];
+          for (const [, px, py] of points)
+            if (Number(px) >= t.x && Number(px) <= t.x + t.text.length * 7.4) expect(Number(py)).toBeGreaterThan(t.y);
+          expect(t.dot.x).toBeGreaterThanOrEqual(t.x);
+          expect(t.dot.x).toBeLessThanOrEqual(t.x + t.text.length * 7.4);
         }
       }
+    }
+  });
+  it("has room for every record on every date", () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const l = randomLift(seed);
+      const range = repRange(l.sets);
+      const end = l.sets[l.sets.length - 1].day;
+      const { whole, close } = frames(l, range, end);
+      expect(whole.lo).toBeLessThanOrEqual(close.lo);
+      for (let day = l.sets[0].day; day <= end; day += 23)
+        for (const h of recordLine(l.sets, range.to, day).slice(range.from - 1)) if (h) expect(h.kg).toBeGreaterThan(whole.lo);
+    }
+  });
+  it("labels the weight axis with distinct numbers, even for a light lift that never moved", () => {
+    const l = lift(Array.from({ length: 12 }, (_, i) => set(i * 7, 10, 12)));
+    for (const unit of ["kg", "lb"] as const) {
+      const labels = weightTicks(frames(l, repRange(l.sets), 80).close, unit, 5).map((x) => x.label);
+      expect(labels.length).toBeGreaterThan(1);
+      expect(new Set(labels).size).toBe(labels.length);
     }
   });
   it("includes light high-rep work after a heavy start", () => {
