@@ -28,8 +28,8 @@ export default function Privacy() {
         </li>
         <li>Your unit choice, any sets you put back on the map, whether you have seen the opening animation, and whether you are connected, in this browser.</li>
         <li>
-          The company that hosts Contour&apos;s server handles these requests and may keep short-term request logs, including your IP
-          address.
+          Contour&apos;s server runs on Vercel, which handles these requests and may keep short-term request logs, including your
+          IP address.
         </li>
       </ul>
       <h2>What it doesn&apos;t do</h2>

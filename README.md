@@ -2,6 +2,8 @@
 
 A contour map of your strength. For each lift, Contour draws the most weight you have moved at every rep count and colours it by when you got there.
 
+**Try it: [contour-hevy.vercel.app](https://contour-hevy.vercel.app)**. It opens on a sample, no account needed.
+
 ![Squat map with sample data: orange at 9 to 13 reps, faded green at 2 to 8](docs/contour-map.png)
 
 A record list tells you your best set of five. It doesn't show that your sets of ten are up 20 kg while you haven't gone under seven reps in two months. On this map you see it: orange is new in the last 3 months, older ground fades, and the bars underneath show where you've been training.
