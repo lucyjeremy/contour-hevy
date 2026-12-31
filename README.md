@@ -56,7 +56,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-The sample map works with no settings. To connect accounts, create an OAuth app at [developers.hevy.com/apps](https://developers.hevy.com/apps) and fill in `.env.local`.
+The sample map works with no settings. To connect accounts, create an OAuth app at [developers.hevy.com/apps](https://developers.hevy.com/apps) with the redirect URI `http://localhost:3000/api/auth/callback`, and put its client ID and secret in `.env.local`. On Vercel, set the same two values as environment variables and register the production address.
 
 To work on the connected parts without an OAuth app, run the stand-in for Hevy and point `HEVY_WEB_URL` and `HEVY_API_URL` at it:
 

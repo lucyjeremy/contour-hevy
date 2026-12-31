@@ -20,7 +20,7 @@ export async function readSession() {
   const c = credentials();
   if (!c) return null;
   return getIronSession<Session>(await cookies(), {
-    password: c.sessionSecret,
+    password: c.cookieKey,
     cookieName: "contour",
     ttl: 60 * 60 * 24 * 60,
     cookieOptions: { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" },

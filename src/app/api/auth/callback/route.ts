@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
+import { appUrl } from "@/lib/hevy/config";
 import { readSession, requestToken } from "@/lib/hevy/session";
 
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
-  const home = (result: string) => NextResponse.redirect(new URL(`/?connect=${result}`, process.env.APP_URL ?? request.url));
+  const home = (result: string) => NextResponse.redirect(appUrl(request, `/?connect=${result}`));
 
   const session = await readSession();
   if (!session) return home("unavailable");
