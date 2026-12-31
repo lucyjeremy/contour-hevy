@@ -29,7 +29,6 @@ export function buildLibrary(
           lift = {
             id: ex.template,
             title: template?.title ?? ex.title,
-            muscle: template?.muscle ?? "other",
             addedWeight: /bodyweight/.test(template?.type ?? ""),
             sets: [],
           };

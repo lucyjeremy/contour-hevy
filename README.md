@@ -1,41 +1,50 @@
 # Contour for Hevy
 
-A contour map of your strength. For each lift, Contour draws the most weight you have moved at every rep count and colours it by when you got there, so you can see which side of a lift is still growing and which has stalled.
+A contour map of your strength. For each lift, Contour draws the most weight you have moved at every rep count and colours it by when you got there.
 
-![Bench press map with sample data](docs/contour-map.png)
+![Squat map with sample data: orange at 9 to 13 reps, faded green at 2 to 8](docs/contour-map.png)
 
-A personal-record list tells you your best set of five. It doesn't show that your fives rose 15 kg while your eights haven't moved since June. On this map that is visible at a glance: fresh records form a rim of strong colour along the edge, and a side with no rim has stalled.
+A record list tells you your best set of five. It doesn't show that your sets of ten are up 20 kg while you haven't gone under seven reps in two months. On this map you see it: orange is new in the last 3 months, older ground fades, and the bars underneath show where you've been training.
 
 Entry for Hevy Labs, Best Data Visualization. Contour is an independent companion app. Hevy doesn't make, run or endorse it.
 
 ## What you can do with it
 
-- Read one lift in detail: records, recent form, and the sets behind them, by pointer, touch or arrow keys, or as a table.
-- Drag the date, or press Play history, to watch every map grow.
-- Scan all your lifts side by side and sort by the longest without a record.
-- Save a map as an image. It is drawn in your browser.
+- Read the finding for a lift in one sentence, then check it against the map.
+- Touch, point at or arrow through any rep count to see its record, date and recent sets. Everything is also in a table.
+- Press Play history to watch the map grow from your first workout.
+- See all your lifts side by side, grouped by where they are still moving.
+- Save or share a map as an image with its finding. It is drawn in your browser.
 - Look around without an account. The first screen is a working map with sample data.
 
-## How the numbers work
+## Every line is something you lifted
 
 | On the map | What it is |
 | --- | --- |
-| Edge | The heaviest set logged for that many reps or more. No formula. Warm-ups are left out. |
-| Colour | How long ago that record was set. |
-| Orange line | The same edge, using only the last 8 weeks. |
-| Open circles | An estimate: Epley formula on your best recent set, less 5%, within 4 reps of that set, never singles or doubles. |
+| Edge | The heaviest set logged for that many reps or more. |
+| Colour | How long ago that record was set. Orange is under 3 months. |
+| Dashed line | The same edge, using only the last 8 weeks, where it is below the record. |
+| Bars | Working sets at each rep count in the last 8 weeks. |
 
-One mistyped set would redraw a map built on records, so a session more than 30% beyond every other one is held back and shown to you with a button to put it back. Assisted lifts are left out, because there a bigger number means an easier set. Kilograms or pounds is worked out from the plates you use, so Contour doesn't need permission to read your profile.
+There is no score and no estimated one-rep max. Warm-ups are left out.
 
-The rules are in [`src/lib/frontier.ts`](src/lib/frontier.ts), [`src/lib/quality.ts`](src/lib/quality.ts) and [`src/lib/notes.ts`](src/lib/notes.ts), with tests in [`src/lib/core.test.ts`](src/lib/core.test.ts).
+**The sentence can't disagree with the picture.** It is read off the same record line, one rep count at a time. The tests write sentences for 300 randomly generated training histories on six dates each, parse them back, and check every claim against the raw sets.
+
+**"No new record" is split in two.** Either you trained that rep range without beating it, or you haven't gone there in 8 weeks. Contour says which.
+
+**Typos don't redraw your history.** A record line only goes up, so one mistyped set would spoil it. Once a lift has 7 workouts, a session more than 30% and 10 kg beyond every other one is held back and shown to you with a button to put it back.
+
+**What's left out:** assisted lifts, where a bigger number means an easier set, along with timed, distance and unweighted bodyweight work. The map shows the rep counts that are part of your training. Rarer ones are in the table or counted in the last column.
+
+The rules are in [`src/lib/frontier.ts`](src/lib/frontier.ts), [`src/lib/finding.ts`](src/lib/finding.ts) and [`src/lib/quality.ts`](src/lib/quality.ts), with tests in [`src/lib/core.test.ts`](src/lib/core.test.ts).
 
 ## Hevy data
 
-- **Scopes:** `read-workout` and `read-exercise`. Contour can't change anything in Hevy.
+- **Scopes:** `read-workout` and `read-exercise`. Contour can't change anything in Hevy. Kilograms or pounds is worked out from the plates you use, so it doesn't ask to read your profile.
 - **Storage:** no database. Tokens sit in an encrypted, http-only cookie. Workouts are stored in the lifter's own browser.
 - **Trimmed on the server:** notes, descriptions and media are dropped before anything is sent to the browser.
-- **Sync:** the first load reads every page. After that only `/v1/workouts/events` is read. If Hevy's rate limit is hit, the load resumes from where it stopped.
-- **Disconnecting:** removes the cookie and all stored workouts. If access is ended from Hevy's side, the stored workouts are deleted the next time Contour opens.
+- **Sync:** the first load reads every page and can resume if it is interrupted. After that Contour reads `/v1/workouts/events`, plus the exercise list when something changed.
+- **Disconnecting:** removes the cookie and all stored workouts. If access is ended from Hevy's side, or the cookie runs out, the stored workouts are deleted the next time Contour opens.
 
 ## Run it
 

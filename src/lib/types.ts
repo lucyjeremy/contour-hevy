@@ -10,7 +10,6 @@ export type SetRecord = {
 export type Lift = {
   id: string;
   title: string;
-  muscle: string;
   /** True when the logged weight is on top of bodyweight, as in weighted pull-ups. */
   addedWeight: boolean;
   /** Working sets, oldest first. */
@@ -21,6 +20,6 @@ export type Lift = {
 export type SlimSet = { t: string; kg: number | null; reps: number | null };
 export type SlimExercise = { template: string; title: string; sets: SlimSet[] };
 export type SlimWorkout = { id: string; start: string; exercises: SlimExercise[] };
-export type SlimTemplate = { id: string; title: string; type: string; muscle: string };
+export type SlimTemplate = { id: string; title: string; type: string };
 
 export type Unit = "kg" | "lb";

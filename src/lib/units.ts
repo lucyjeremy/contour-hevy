@@ -33,6 +33,11 @@ export function formatDay(day: number, withYear = true): string {
   return withYear ? `${text} ${d.getUTCFullYear()}` : text;
 }
 
+export function formatMonth(day: number): string {
+  const d = new Date(day * 864e5);
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
 /** Calendar day in the viewer's own time zone. */
 export function localDay(iso: string | number): number {
   const d = new Date(iso);

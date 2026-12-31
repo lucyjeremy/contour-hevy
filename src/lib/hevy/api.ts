@@ -63,13 +63,12 @@ export async function eventPage(token: string, since: string, page: number) {
 export async function templatePage(token: string, page: number) {
   const r = await get<{
     page_count: number;
-    exercise_templates: { id: string; title: string; type: string; primary_muscle_group: string }[];
+    exercise_templates: { id: string; title: string; type: string }[];
   }>(`/v1/exercise_templates?page=${page}&pageSize=100`, token);
   const templates: SlimTemplate[] = r.exercise_templates.map((t) => ({
     id: t.id,
     title: t.title,
     type: t.type,
-    muscle: t.primary_muscle_group,
   }));
   return { pageCount: r.page_count, templates };
 }

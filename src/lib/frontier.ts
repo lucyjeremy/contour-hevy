@@ -1,4 +1,4 @@
-import type { Lift, SetRecord } from "./types";
+import type { SetRecord } from "./types";
 
 /**
  * The record line ("frontier") is plain bookkeeping, not a model.
@@ -30,15 +30,18 @@ export function frontier(sets: SetRecord[], maxReps: number, from: number, to: n
 export const recordLine = (sets: SetRecord[], maxReps: number, asOf: number) =>
   frontier(sets, maxReps, -Infinity, asOf);
 
-/** How long ago a record was set. Index 0 is the newest band and gets the strongest colour. */
+/** How long ago a record was set, newest first. The first two bands are "new" and drawn in orange. */
 export const BANDS = [
-  { days: 28, label: "Last 4 weeks" },
-  { days: 91, label: "1 to 3 months" },
-  { days: 182, label: "3 to 6 months" },
-  { days: 365, label: "6 to 12 months" },
-  { days: 730, label: "1 to 2 years" },
-  { days: Infinity, label: "Over 2 years" },
+  { days: 28, label: "4 wk" },
+  { days: 91, label: "3 mo" },
+  { days: 182, label: "6 mo" },
+  { days: 365, label: "1 yr" },
+  { days: 730, label: "2 yr" },
+  { days: Infinity, label: "older" },
 ] as const;
+
+export const NEW_DAYS = BANDS[1].days;
+export const FORM_DAYS = 56;
 
 export function bandOf(day: number, asOf: number): number {
   const age = asOf - day;
@@ -74,74 +77,47 @@ export function milestones(sets: SetRecord[], reps: number, asOf: number): Miles
   return out.reverse();
 }
 
-export const FORM_DAYS = 56;
-
 /** Best of the last 8 weeks: what the lifter is showing now, next to what they have ever shown. */
 export const formLine = (sets: SetRecord[], maxReps: number, asOf: number) =>
   frontier(sets, maxReps, asOf - FORM_DAYS, asOf);
 
-/** Epley. Only used for suggestions, never for the map itself. */
-export const oneRepMax = (kg: number, reps: number) => (reps === 1 ? kg : kg * (1 + reps / 30));
-export const weightFor = (max: number, reps: number) => (reps === 1 ? max : max / (1 + reps / 30));
+export type RepRange = {
+  from: number;
+  to: number;
+  /** Some sets went past `to`, so the last column means "or more". */
+  open: boolean;
+};
 
-export type Reach = { reps: number; kg: number; record: number; estimate: number; from: SetRecord };
-
-const DEFAULT_STEP = { kg: 2.5, lb: 5 / 2.2046226218 };
-/** Share of the estimate actually suggested, because the formula runs high for untrained rep ranges. */
-const MARGIN = 0.95;
-const MAX_REP_GAP = 4;
-
-/** The usual jump between weights this lifter has loaded, such as 1 kg on small dumbbells. */
-function usualStep(used: number[], fallback: number): number {
-  const counts = new Map<number, number>();
-  for (let i = 1; i < used.length; i++) {
-    const gap = Math.round((used[i] - used[i - 1]) * 100) / 100;
-    if (gap >= 0.5 && gap <= 10) counts.set(gap, (counts.get(gap) ?? 0) + 1);
-  }
-  const [top] = [...counts].sort((a, b) => b[1] - a[1]);
-  return top && top[1] >= 2 ? top[0] : fallback;
-}
+const MIN_COLUMNS = 5;
+const MAX_COLUMNS = 20;
 
 /**
- * Spots just outside the record line that a recent set suggests are already there.
- * Kept narrow on purpose: 3 to 12 reps, within 4 reps of a set done in the last 8 weeks,
- * 5% under the estimate, and on a weight this lifter's equipment allows.
+ * The rep counts worth drawing: the shortest to the longest set that is part of this lifter's
+ * training, meaning 3 workouts in their last year on the lift, or 2% of all of them. A stray
+ * all-out set of 25 would otherwise stretch the map and end it in a false cliff.
  */
-export function withinReach(lift: Lift, maxReps: number, asOf: number, unit: "kg" | "lb"): Reach[] {
-  let source: SetRecord | null = null;
-  let max = 0;
-  for (const s of lift.sets) {
-    if (s.day > asOf) break;
-    if (s.day <= asOf - FORM_DAYS || s.reps > 12) continue;
-    const m = oneRepMax(s.kg, s.reps);
-    if (m > max) {
-      max = m;
-      source = s;
-    }
-  }
-  // Epley works on total load. With added weight the bodyweight part is missing, so no estimate.
-  if (!source || lift.addedWeight) return [];
-
-  const used = [...new Set(lift.sets.filter((s) => s.day <= asOf).map((s) => s.kg))].sort((a, b) => a - b);
-  const heaviest = used[used.length - 1];
-  const step = usualStep(used, DEFAULT_STEP[unit]);
-  const line = recordLine(lift.sets, maxReps, asOf);
-  const out: Reach[] = [];
-  for (let reps = 3; reps <= Math.min(12, maxReps); reps++) {
-    if (reps === source.reps || Math.abs(reps - source.reps) > MAX_REP_GAP) continue;
-    const record = line[reps - 1]?.kg ?? 0;
-    const estimate = weightFor(max, reps);
-    // Counts in whole steps up or down from the heaviest weight they have loaded.
-    const kg = heaviest + Math.floor((estimate * MARGIN - heaviest) / step + 1e-6) * step;
-    if (record > 0 && kg > record + 0.01) out.push({ reps, kg, record, estimate, from: source });
-  }
-  return out.sort((a, b) => b.kg / b.record - a.kg / a.record);
+export function repRange(sets: SetRecord[]): RepRange {
+  const lastYear = (sets[sets.length - 1]?.day ?? 0) - 365;
+  const total = new Set(sets.map((s) => s.workoutId)).size;
+  const count = (reps: number, since: number) =>
+    new Set(sets.filter((s) => s.reps === reps && s.day > since).map((s) => s.workoutId)).size;
+  const all = [...new Set(sets.map((s) => s.reps))].sort((a, b) => a - b);
+  const usual = all.filter((r) => count(r, lastYear) >= 3 || count(r, -Infinity) >= Math.max(3, total * 0.02));
+  const reps = usual.length ? usual : all;
+  let from = reps[0] ?? 1;
+  let to = reps.findLast((r) => r < from + MAX_COLUMNS) ?? MIN_COLUMNS;
+  // Someone who only does fives still gets a map, not a single bar.
+  from = Math.max(1, Math.min(from, to - MIN_COLUMNS + 1));
+  to = Math.max(to, from + MIN_COLUMNS - 1);
+  return { from, to, open: (all[all.length - 1] ?? 0) > to };
 }
 
-/** Rep axis length: covers nearly all of the lifter's sets, between 8 and 20. */
-export function repAxis(sets: SetRecord[]): number {
-  if (!sets.length) return 12;
-  const reps = sets.map((s) => s.reps).sort((a, b) => a - b);
-  const p97 = reps[Math.min(reps.length - 1, Math.floor(reps.length * 0.97))];
-  return Math.max(8, Math.min(20, p97 + 1));
+/** Working sets at each rep count in the last 8 weeks. Index 0 is one rep; longer sets join the last column. */
+export function recentSets(sets: SetRecord[], maxReps: number, asOf: number): number[] {
+  const counts: number[] = new Array(maxReps).fill(0);
+  for (const s of sets) {
+    if (s.day > asOf) break;
+    if (s.day > asOf - FORM_DAYS) counts[Math.min(s.reps, maxReps) - 1]++;
+  }
+  return counts;
 }

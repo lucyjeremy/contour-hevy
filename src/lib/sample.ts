@@ -6,7 +6,6 @@ export const SAMPLE_END = 20815; // 28 Dec 2026
 type Plan = {
   id: string;
   title: string;
-  muscle: string;
   type?: string;
   weekday: number[];
   /** Estimated one-rep max in kg at each month, as [month, kg]. */
@@ -23,50 +22,50 @@ const MONTHS = 18;
 
 const PLANS: Plan[] = [
   {
-    id: "S-BENCH", title: "Bench Press (Barbell)", muscle: "chest", weekday: [0, 3],
+    id: "S-BENCH", title: "Bench Press (Barbell)", weekday: [0, 3],
     max: [[0, 78], [5, 90], [9, 97], [13, 104], [18, 115]],
     phases: [{ until: 7, reps: [8, 8, 10, 12] }, { until: 12, reps: [5, 5, 6, 8] }, { until: 18, reps: [3, 4, 5, 5] }],
     tilt: [[0, 0], [9, 0], [18, -0.004]],
   },
   {
-    id: "S-SQUAT", title: "Squat (Barbell)", muscle: "quadriceps", weekday: [1, 4],
+    id: "S-SQUAT", title: "Squat (Barbell)", weekday: [1, 4],
     max: [[0, 100], [6, 128], [10, 142], [11, 142], [13, 112], [18, 131]],
     phases: [{ until: 6, reps: [8, 8, 6] }, { until: 11, reps: [5, 5, 3] }, { until: 18, reps: [8, 8, 10] }],
     skip: [[11, 12.6]],
   },
   {
-    id: "S-DEAD", title: "Deadlift (Barbell)", muscle: "glutes", weekday: [4],
+    id: "S-DEAD", title: "Deadlift (Barbell)", weekday: [4],
     max: [[0, 120], [8, 150], [18, 176]],
     phases: [{ until: 18, reps: [5, 5, 3] }],
   },
   {
-    id: "S-ROW", title: "Bent Over Row (Barbell)", muscle: "upper_back", weekday: [0],
+    id: "S-ROW", title: "Bent Over Row (Barbell)", weekday: [0],
     max: [[0, 70], [7, 84], [18, 86]],
     phases: [{ until: 18, reps: [8, 8, 10] }],
   },
   {
-    id: "S-PULLDOWN", title: "Lat Pulldown (Cable)", muscle: "lats", weekday: [3],
+    id: "S-PULLDOWN", title: "Lat Pulldown (Cable)", weekday: [3],
     max: [[0, 68], [9, 82], [18, 98]],
     phases: [{ until: 9, reps: [10, 10, 12] }, { until: 18, reps: [12, 12, 15] }],
     tilt: [[0, 0], [18, 0.004]],
   },
   {
-    id: "S-OHP", title: "Overhead Press (Barbell)", muscle: "shoulders", weekday: [1],
+    id: "S-OHP", title: "Overhead Press (Barbell)", weekday: [1],
     max: [[0, 48], [6, 57], [18, 62]],
     phases: [{ until: 10, reps: [8, 8, 6] }, { until: 18, reps: [5, 6, 8] }],
   },
   {
-    id: "S-INCLINE", title: "Incline Bench Press (Dumbbell)", muscle: "chest", weekday: [3], step: 2,
+    id: "S-INCLINE", title: "Incline Bench Press (Dumbbell)", weekday: [3], step: 2,
     max: [[0, 30], [10, 38], [18, 45]],
     phases: [{ until: 18, reps: [10, 10, 8, 12] }],
   },
   {
-    id: "S-RDL", title: "Romanian Deadlift (Barbell)", muscle: "hamstrings", weekday: [1],
+    id: "S-RDL", title: "Romanian Deadlift (Barbell)", weekday: [1],
     max: [[0, 95], [8, 118], [18, 142]],
     phases: [{ until: 18, reps: [8, 10, 10] }],
   },
   {
-    id: "S-CURL", title: "Bicep Curl (Dumbbell)", muscle: "biceps", weekday: [0, 3], step: 1,
+    id: "S-CURL", title: "Bicep Curl (Dumbbell)", weekday: [0, 3], step: 1,
     max: [[0, 16], [9, 20], [18, 21.5]],
     phases: [{ until: 18, reps: [10, 12, 12] }],
   },
@@ -125,7 +124,7 @@ export function sampleData(): { workouts: SlimWorkout[]; templates: Map<string, 
   const set = slip?.exercises.find((e) => e.template === "S-ROW")?.sets[2];
   if (set) set.kg = 155;
   const templates = new Map(
-    PLANS.map((p) => [p.id, { id: p.id, title: p.title, type: p.type ?? "weight_reps", muscle: p.muscle }]),
+    PLANS.map((p) => [p.id, { id: p.id, title: p.title, type: p.type ?? "weight_reps" }]),
   );
   return { workouts, templates };
 }

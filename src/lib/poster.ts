@@ -1,98 +1,131 @@
+import type { Finding } from "./finding";
 import { BANDS } from "./frontier";
-import { areaPath, linePath, scaleX, scaleY, weightTicks, type MapModel } from "./geometry";
+import { areaPath, edgeLabels, linePath, scaleX, scaleY, weightTicks, type Frame, type MapModel } from "./geometry";
 import type { Lift, Unit } from "./types";
-import { formatDay, plural } from "./units";
+import { formatDay, weight } from "./units";
 
-/** Draws the map as a 1080 × 1350 image in the browser. Nothing is uploaded. */
-export async function savePoster(lift: Lift, model: MapModel, asOf: number, unit: Unit, sample: boolean) {
-  await Promise.all(["800 64px", "400 28px", "600 28px"].map((f) => document.fonts.load(`${f} "Overpass Variable"`)));
+type Poster = { lift: Lift; model: MapModel; frame: Frame; finding: Finding; asOf: number; unit: Unit; sample: boolean };
+
+const W = 1080;
+const H = 1350;
+const EDGE = 64;
+
+/** Draws the finding and its map as an image in the browser. Nothing is uploaded. */
+export async function savePoster({ lift, model, frame, finding, asOf, unit, sample }: Poster) {
+  await Promise.all(["800 60px", "400 26px", "700 26px"].map((f) => document.fonts.load(`${f} "Overpass Variable"`)));
   const css = getComputedStyle(document.documentElement);
   const color = (name: string) => css.getPropertyValue(name).trim();
   const canvas = document.createElement("canvas");
-  canvas.width = 1080;
-  canvas.height = 1350;
+  canvas.width = W;
+  canvas.height = H;
   const c = canvas.getContext("2d")!;
-  const font = (weight: number, size: number) => (c.font = `${weight} ${size}px "Overpass Variable", sans-serif`);
+  const font = (heavy: number, size: number) => (c.font = `${heavy} ${size}px "Overpass Variable", sans-serif`);
+  const text = (value: string, x: number, y: number, fill = "--ink-2", align: CanvasTextAlign = "left") => {
+    c.fillStyle = color(fill);
+    c.textAlign = align;
+    c.fillText(value, x, y);
+  };
   c.fillStyle = color("--paper");
-  c.fillRect(0, 0, 1080, 1350);
+  c.fillRect(0, 0, W, H);
 
-  c.fillStyle = color("--ink");
-  let size = 68;
-  do font(800, size);
-  while (c.measureText(lift.title).width > 952 && (size -= 2) > 30);
-  c.fillText(lift.title, 64, 124);
-  const sets = lift.sets.filter((s) => s.day <= asOf);
-  c.fillStyle = color("--ink-2");
-  font(400, 29);
-  c.fillText(
-    `${plural(sets.length, "working set")}, ${formatDay(sets[0]?.day ?? asOf)} to ${formatDay(asOf)}${sample ? " (sample data)" : ""}`,
-    64, 176,
-  );
+  const room = W - 2 * EDGE;
+  font(700, 34);
+  const suffix = sample ? " (sample data)" : "";
+  let title = lift.title;
+  while (c.measureText(title + suffix).width > room) title = `${title.replace(/…$/, "").slice(0, -1)}…`;
+  text(title + suffix, EDGE, 98);
 
-  const box = { left: 124, top: 232, width: 892, height: 800 };
-  const x = scaleX(model, box);
-  const y = scaleY(model, box);
-  font(400, 26);
-  c.strokeStyle = color("--rule");
-  c.lineWidth = 2;
-  for (const t of weightTicks(model, unit, 6)) {
+  let size = 62;
+  let lines: string[];
+  do {
+    font(800, size);
+    lines = finding.headline.flatMap((sentence) => {
+      const wrapped = [""];
+      for (const word of sentence.split(" ")) {
+        const next = `${wrapped[wrapped.length - 1]} ${word}`.trim();
+        if (c.measureText(next).width > room) wrapped.push(word);
+        else wrapped[wrapped.length - 1] = next;
+      }
+      return wrapped;
+    });
+  } while (lines.length > finding.headline.length && (size -= 4) > 36);
+  lines.forEach((line, i) => text(line, EDGE, 98 + size * 1.25 + i * size * 1.1, "--ink"));
+
+  const { range } = model;
+  const top = 98 + size * 1.25 + lines.length * size * 1.1 + 6;
+  const box = { left: 134, top, width: W - EDGE - 134, height: 1080 - top };
+  const x = scaleX(range, box);
+  const y = scaleY(frame, box);
+  const bottom = box.top + box.height;
+  const rule = (at: number, name: string, width: number) => {
+    c.strokeStyle = color(name);
+    c.lineWidth = width;
     c.beginPath();
-    c.moveTo(box.left, y(t.kg));
-    c.lineTo(box.left + box.width, y(t.kg));
+    c.moveTo(box.left, at);
+    c.lineTo(box.left + box.width, at);
     c.stroke();
-    c.textAlign = "right";
-    c.fillText(t.label, box.left - 14, y(t.kg) + 9);
+  };
+  font(400, 26);
+  for (const t of weightTicks(frame, unit, 5)) {
+    rule(y(t.kg), "--rule", 2);
+    text(t.label, box.left - 14, y(t.kg) + 9, "--ink-2", "right");
   }
-  c.fillText(unit, box.left - 14, box.top - 14);
-  c.textAlign = "center";
-  for (let r = 1; r <= model.maxReps; r++) c.fillText(r === model.maxReps ? `${r}+` : String(r), x(r), box.top + box.height + 40);
-  c.fillText("Reps in the set", box.left + box.width / 2, box.top + box.height + 84);
-  c.textAlign = "left";
-
   model.bands.forEach((line, i) => {
-    const path = new Path2D(areaPath(line, model, box));
+    const path = new Path2D(areaPath(line, range, frame, box));
     c.fillStyle = color(`--band-${i}`);
     c.fill(path);
-    c.strokeStyle = color("--paper");
-    c.lineWidth = 3;
+    c.strokeStyle = color("--contour");
+    c.lineWidth = 2;
     c.stroke(path);
   });
-  const form = new Path2D(linePath(model.form, model, box));
   c.lineJoin = "round";
-  c.strokeStyle = color("--paper");
-  c.lineWidth = 10;
-  c.stroke(form);
-  c.strokeStyle = color("--accent");
-  c.lineWidth = 5;
-  c.stroke(form);
   c.strokeStyle = color("--ink");
+  c.lineWidth = 4;
+  c.stroke(new Path2D(linePath(model.record, range, frame, box)));
   c.lineWidth = 3;
-  c.strokeRect(box.left, box.top, box.width, box.height);
+  c.setLineDash([10, 9]);
+  c.stroke(new Path2D(linePath(model.form, range, frame, box)));
+  c.setLineDash([]);
+  rule(bottom, "--ink", 3);
+  text("reps", box.left - 14, bottom + 40, "--ink-2", "right");
+  for (let r = range.from; r <= range.to; r++)
+    text(r === range.to && range.open ? `${r}+` : String(r), x(r), bottom + 40, "--ink-2", "center");
 
-  font(400, 25);
-  const columns = [64, 330, 640];
+  font(700, 28);
+  for (const l of edgeLabels(model, frame, box, finding.quiet, 14.5, {
+    newest: (s) => `${weight(s.kg, unit)} × ${s.reps}, ${formatDay(s.day, false)}`,
+    since: (d) => `since ${formatDay(d, asOf - d > 300)}`,
+  })) {
+    c.strokeStyle = color("--paper");
+    c.lineWidth = 8;
+    c.textAlign = "center";
+    c.strokeText(l.text, l.x, l.y);
+    text(l.text, l.x, l.y, "--ink", "center");
+  }
+
+  font(400, 24);
+  const step = room / BANDS.length;
   BANDS.forEach((b, i) => {
-    const lx = columns[i % 3];
-    const ly = 1186 + Math.floor(i / 3) * 44;
     c.fillStyle = color(`--band-${i}`);
-    c.fillRect(lx, ly - 21, 26, 26);
-    c.fillStyle = color("--ink-2");
-    c.fillText(b.label, lx + 38, ly);
+    c.fillRect(EDGE + i * step, 1182, step, 20);
+    text(b.label, EDGE + i * step, 1234);
   });
-  c.fillStyle = color("--accent");
-  c.fillRect(64, 1264, 26, 5);
-  c.fillStyle = color("--ink-2");
-  c.fillText("Best of the last 8 weeks", 102, 1274);
-  font(600, 25);
-  c.textAlign = "right";
-  c.fillText("Contour for Hevy", 1016, 1274);
-  c.textAlign = "left";
+  text(`How long ago each record was set. Weights in ${unit}. As of ${formatDay(asOf)}.`, EDGE, 1290);
+  font(700, 24);
+  text("Contour for Hevy", W - EDGE, 1290, "--ink", "right");
 
-  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
+  const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/png"));
   if (!blob) throw new Error("Could not draw the image");
+  const name = `contour-${lift.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "lift"}.png`;
+  const file = new File([blob], name, { type: "image/png" });
+  if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
+    // Closing the share sheet rejects too, and needs no message.
+    await navigator.share({ files: [file] }).catch(() => {});
+    return;
+  }
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = `contour-${lift.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "lift"}.png`;
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }

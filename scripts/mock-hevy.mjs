@@ -5,7 +5,7 @@
  *
  *   node scripts/mock-hevy.mjs            then set HEVY_WEB_URL and HEVY_API_URL to http://localhost:4010
  *
- * Test switches: POST /_test {"limitAfter": 20} | {"revoke": true} | {"expiresIn": 60} | {"add": true} | {"deleteLast": true}
+ * Test switches: POST /_test {"limitAfter": 20} | {"revoke": true} | {"expiresIn": 60} | {"add": true} | {"deleteLast": true} | {"big": true} | {"tokenDelay": 700}
  */
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -43,15 +43,41 @@ const workout = (at, share) => ({
   }),
 });
 
+/** Four and a half years of uneven training on 30 lifts. */
+function bigAccount() {
+  let seed = 11;
+  const rand = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+  const lifts = Array.from({ length: 30 }, (_, i) => ({
+    id: `BIG${i}`, title: `Lift ${i + 1} ${["(Barbell)", "(Dumbbell)", "(Machine)"][i % 3]}`,
+    max: 40 + rand() * 120, reps: 4 + Math.floor(rand() * 9), often: 0.06 + rand() * 0.35,
+  }));
+  TEMPLATES.push(...lifts.map((l) => [l.id, l.title, "weight_reps", "other"]));
+  const out = [];
+  for (let at = Date.now() - 1640 * day; at < Date.now(); at += (1 + Math.floor(rand() * 3)) * day) {
+    const w = workout(at, 0);
+    w.exercises = lifts.filter((l) => rand() < l.often).map((l, index) => {
+      if (rand() < 0.04) l.reps = 3 + Math.floor(rand() * 12);
+      l.max *= rand() < 0.3 ? 1.004 : 1;
+      const reps = rand() < 0.02 ? 25 : Math.max(1, l.reps + Math.floor(rand() * 3) - 1);
+      const kg = Math.max(2.5, Math.floor((l.max * (0.92 + rand() * 0.08)) / (1 + reps / 30) / 2.5) * 2.5);
+      const base = w.exercises[0].sets[1];
+      return { ...w.exercises[0], index, title: l.title, exercise_template_id: l.id, sets: [0, 1, 2].map((i) => ({ ...base, index: i, weight_kg: kg, reps })) };
+    });
+    if (w.exercises.length) out.push(w);
+  }
+  return out.reverse();
+}
+
 const COUNT = 230;
 let workouts = Array.from({ length: COUNT }, (_, i) => workout(Date.now() - (COUNT - i) * 3 * day, i / COUNT)).reverse();
 let events = [];
-let codes = new Set();
-let access = new Set();
-let refresh = new Set();
+const codes = new Set();
+const access = new Set();
+const refresh = new Set();
 let calls = 0;
 let limitAfter = Infinity;
 let expiresIn = 3600;
+let tokenDelay = 0;
 
 const issue = () => {
   const pair = { access_token: randomUUID(), refresh_token: randomUUID() };
@@ -72,8 +98,10 @@ createServer(async (req, res) => {
   if (url.pathname === "/_test") {
     const t = JSON.parse(body);
     if (t.limitAfter !== undefined) { limitAfter = t.limitAfter ?? Infinity; calls = 0; }
+    if (t.tokenDelay !== undefined) tokenDelay = t.tokenDelay;
     if (t.revoke) { access.clear(); refresh.clear(); }
     if (t.expiresIn) expiresIn = t.expiresIn;
+    if (t.big) { workouts = bigAccount(); events = []; }
     if (t.add) { const w = workout(Date.now() - 6e4, 1.05); workouts.unshift(w); events.unshift({ at: Date.now(), type: "updated", workout: w }); }
     if (t.deleteLast) { const w = workouts.pop(); events.unshift({ at: Date.now(), type: "deleted", id: w.id, deleted_at: new Date().toISOString() }); }
     return json(200, { workouts: workouts.length, calls });
@@ -89,6 +117,7 @@ createServer(async (req, res) => {
   }
   if (url.pathname === "/api/token" && req.method === "POST") {
     const form = new URLSearchParams(body);
+    await new Promise((done) => setTimeout(done, tokenDelay));
     if (!form.get("client_id") || !form.get("client_secret")) return json(401, {});
     if (form.get("grant_type") === "authorization_code" && codes.delete(form.get("code")))
       return json(200, { ...issue(), user_id: USER, username: "mock_lifter", profile_pic: null });

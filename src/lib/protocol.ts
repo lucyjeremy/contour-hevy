@@ -5,7 +5,7 @@ export type SyncEvent =
   | { type: "start"; userId: string; syncedAt: string }
   | { type: "templates"; templates: SlimTemplate[] }
   | { type: "workouts"; workouts: SlimWorkout[]; deleted: string[]; page: number; pageCount: number }
-  | { type: "limited"; nextPage: number }
+  | { type: "limited" }
   | { type: "revoked" }
   | { type: "failed" }
   | { type: "done" };

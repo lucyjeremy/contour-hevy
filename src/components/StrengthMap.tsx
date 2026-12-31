@@ -1,155 +1,161 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { areaPath, linePath, scaleX, scaleY, weightTicks, type Box, type MapModel } from "@/lib/geometry";
+import {
+  areaPath, edgeLabels, linePath, scaleX, scaleY, weightTicks, type Box, type Frame, type MapModel,
+} from "@/lib/geometry";
 import type { Lift, Unit } from "@/lib/types";
-import { formatDay, weight } from "@/lib/units";
-import { useWidth } from "./useWidth";
+import { milestones } from "@/lib/frontier";
+import { formatDay, plural, toUnit, weight } from "@/lib/units";
+import { useEased } from "./useEased";
+import { useSize } from "./useSize";
 
 type Props = {
   lift: Lift;
   model: MapModel;
+  frame: Frame;
+  quiet: number[];
   asOf: number;
   unit: Unit;
   reps: number;
   onReps: (reps: number) => void;
+  /** While history plays the map shows only itself. */
+  bare: boolean;
 };
 
-export function StrengthMap({ lift, model, asOf, unit, reps, onReps }: Props) {
-  const [ref, width] = useWidth(760);
+const BARS = 26;
+
+export function StrengthMap({ lift, model, frame: goal, quiet, asOf, unit, reps, onReps, bare }: Props) {
+  const [ref, { width, windowHeight }] = useSize(760);
   const [hover, setHover] = useState<number | null>(null);
-  const height = Math.round(Math.min(520, Math.max(320, width * 0.66)));
+  const frame = { lo: useEased(goal.lo, lift.id), hi: useEased(goal.hi, lift.id) };
+  const { range, record, form, recent } = model;
+  const count = range.to - range.from + 1;
+  // On a laptop the whole map should fit on the first screen, under the intro.
+  const height = Math.round(Math.max(330, Math.min(470, width * 0.6, windowHeight - 372)));
   const box: Box = useMemo(
-    () => ({ left: 44, top: 26, width: Math.max(width - 58, 100), height: height - 74 }),
+    () => ({ left: 42, top: 8, width: Math.max(width - 44, 100), height: height - 90 }),
     [width, height],
   );
-  const x = scaleX(model, box);
-  const y = scaleY(model, box);
+  const x = scaleX(range, box);
+  const y = scaleY(frame, box);
   const bottom = box.top + box.height;
+  const barsAt = bottom + 26 + BARS;
+  const column = box.width / count;
 
-  const dots = useMemo(() => {
-    const seen = new Map<string, { reps: number; kg: number; count: number }>();
-    for (const s of lift.sets) {
-      if (s.day > asOf) break;
-      const r = Math.min(s.reps, model.maxReps);
-      const key = `${r}:${s.kg}`;
-      const d = seen.get(key);
-      if (d) d.count++;
-      else seen.set(key, { reps: r, kg: s.kg, count: 1 });
-    }
-    return [...seen.values()].filter((d) => d.kg > model.lo);
-  }, [lift, asOf, model.maxReps, model.lo]);
-
-  const active = hover ?? reps;
-  const record = model.record[active - 1];
-  const form = model.form[active - 1];
-  const reach = model.reach.find((r) => r.reps === active);
+  const active = Math.min(Math.max(hover ?? reps, range.from), range.to);
+  const held = record[active - 1];
+  const tallest = Math.max(1, ...recent.slice(range.from - 1));
   const pick = (clientX: number, target: SVGSVGElement) => {
-    const px = clientX - target.getBoundingClientRect().left;
-    return Math.min(model.maxReps, Math.max(1, Math.round(((px - box.left) / box.width) * model.maxReps + 0.5)));
+    const px = clientX - target.getBoundingClientRect().left - box.left;
+    return Math.min(range.to, Math.max(range.from, range.from + Math.floor(px / column)));
   };
-  const step = (by: number) => onReps(Math.min(model.maxReps, Math.max(1, reps + by)));
-  const spoken = record
-    ? `${active} reps, record ${weight(record.kg, unit)} from ${formatDay(record.day)}`
-    : `${active} reps, no sets yet`;
+  const name = (r: number) => (r === range.to && range.open ? `${r}+` : String(r));
 
-  const labelled = model.reach[0];
-  // Sits above any other circle the text would otherwise cover.
-  const labelY =
-    labelled &&
-    Math.min(...model.reach.filter((r) => Math.abs(x(r.reps) - x(labelled.reps)) < 45).map((r) => y(r.kg))) - 12;
-  const tipLeft = x(active) + 254 > width;
-  // On narrow screens every second rep count is labelled, always including the last.
-  const every = box.width / model.maxReps < 22 ? 2 : 1;
+  const readout = useMemo(() => {
+    const label = `${active} ${active === 1 ? "rep" : "reps"}`;
+    if (!held) return { label, value: lift.addedWeight ? "No weighted sets this long yet" : "No sets this long yet", rest: "" };
+    const before = milestones(lift.sets, active, asOf)[1]?.set.kg;
+    const now = form[active - 1];
+    const sets = recent[active - 1];
+    return {
+      label,
+      value: weight(held.kg, unit),
+      rest: [
+        `Set ${formatDay(held.day)}${held.reps === active ? "" : ` in a set of ${held.reps}`}${before ? `, was ${toUnit(before, unit)}` : ""}.`,
+        `Last 8 weeks: ${plural(sets, "set")}${now ? `, best ${toUnit(now.kg, unit)}` : ""}.`,
+      ].join(" "),
+    };
+  }, [active, held, lift, asOf, form, recent, unit]);
+
+  const labels = bare
+    ? []
+    : edgeLabels(model, frame, box, quiet, 7.4, {
+        newest: (s) => `${weight(s.kg, unit)} × ${s.reps}, ${formatDay(s.day, false)}`,
+        since: (d) => `since ${formatDay(d, asOf - d > 300)}`,
+      });
 
   return (
     <div className="map" ref={ref}>
+      <p className={bare ? "readout off" : "readout"}>
+        <span>{readout.label}</span> <strong>{readout.value}</strong> <span>{readout.rest}</span>
+      </p>
       <svg
         width={width}
         height={height}
         role="slider"
         tabIndex={0}
         aria-label={`Record map for ${lift.title}. Use the arrow keys to move between rep counts.`}
-        aria-valuemin={1}
-        aria-valuemax={model.maxReps}
+        aria-valuemin={range.from}
+        aria-valuemax={range.to}
         aria-valuenow={active}
-        aria-valuetext={spoken}
+        aria-valuetext={`${readout.label}, ${readout.value}. ${readout.rest}`}
         onPointerMove={(e) => setHover(pick(e.clientX, e.currentTarget))}
         onPointerLeave={() => setHover(null)}
-        onClick={(e) => onReps(pick(e.clientX, e.currentTarget))}
+        onPointerUp={(e) => onReps(pick(e.clientX, e.currentTarget))}
         onKeyDown={(e) => {
           const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
           if (!by) return;
           e.preventDefault();
-          step(by);
+          setHover(null);
+          onReps(Math.min(range.to, Math.max(range.from, active + by)));
         }}
       >
         <g className="grid">
-          {weightTicks(model, unit, 6).map((t) => (
+          {weightTicks(frame, unit, 5).map((t) => (
             <g key={t.label}>
               <line x1={box.left} x2={box.left + box.width} y1={y(t.kg)} y2={y(t.kg)} />
               <text x={box.left - 8} y={y(t.kg) + 4} textAnchor="end">{t.label}</text>
             </g>
           ))}
-          {Array.from({ length: model.maxReps }, (_, i) => i + 1).filter((r) => (model.maxReps - r) % every === 0).map((r) => (
-            <text key={r} x={x(r)} y={bottom + 18} textAnchor="middle" className={r === reps ? "on" : undefined}>
-              {r === model.maxReps ? `${r}+` : r}
-            </text>
-          ))}
-          <text x={box.left - 8} y={12} textAnchor="end">{unit}</text>
-          <text x={box.left + box.width / 2} y={bottom + 40} textAnchor="middle">Reps in the set</text>
         </g>
 
         {model.bands.map((line, i) => (
-          <path key={i} className="band" style={{ fill: `var(--band-${i})` }} d={areaPath(line, model, box)} />
+          <path key={i} className="band" style={{ fill: `var(--band-${i})` }} d={areaPath(line, range, frame, box)} />
         ))}
+        <path className="edge" d={linePath(record, range, frame, box)} />
+        <path className="form" d={linePath(form, range, frame, box)} />
 
-        <g className="dots">
-          {dots.map((d) => (
-            <circle key={`${d.reps}:${d.kg}`} cx={x(d.reps)} cy={y(d.kg)} r={d.count > 8 ? 2.6 : d.count > 2 ? 2 : 1.4} />
-          ))}
-        </g>
-
-        <path className="form-halo" d={linePath(model.form, model, box)} />
-        <path className="form" d={linePath(model.form, model, box)} />
-
-        <line className="cursor" x1={x(active)} x2={x(active)} y1={box.top} y2={bottom} />
-        {record && <circle className="pin" cx={x(active)} cy={y(record.kg)} r={4.5} />}
-
-        {model.reach.map((r) => (
-          <circle key={r.reps} className="reach" cx={x(r.reps)} cy={y(r.kg)} r={5} />
-        ))}
-        {labelled && (
-          <text className="reach-label" x={x(labelled.reps)} y={labelY} textAnchor="middle">
-            {weight(labelled.kg, unit)} × {labelled.reps}
-          </text>
+        {!bare && (
+          <>
+            <line className="cursor" x1={x(active)} x2={x(active)} y1={held ? y(held.kg) : box.top} y2={bottom} />
+            {held && <circle className="pin" cx={x(active)} cy={y(held.kg)} r={4.5} />}
+          </>
         )}
-        <rect className="neatline" x={box.left} y={box.top} width={box.width} height={box.height} />
-      </svg>
+        {labels.map((l) => (
+          <text key={l.text} className="edge-label" x={l.x} y={l.y} textAnchor="middle">{l.text}</text>
+        ))}
 
-      {hover !== null && (
-        <div
-          className="tip"
-          style={tipLeft ? { right: width - x(active) + 14, top: box.top + 10 } : { left: x(active) + 14, top: box.top + 10 }}
-        >
-          {record ? (
-            <>
-              <strong>{weight(record.kg, unit)} × {active}</strong>
-              <span>
-                Record since {formatDay(record.day)}
-                {record.reps !== active && `, from a set of ${record.reps}`}
-              </span>
-              <span>{form ? `Last 8 weeks: ${weight(form.kg, unit)}` : "Not reached in the last 8 weeks"}</span>
-              {reach && <span>Within reach: {weight(reach.kg, unit)}</span>}
-            </>
-          ) : (
-            <>
-              <strong>{active} reps</strong>
-              <span>No sets this long yet</span>
-            </>
-          )}
-        </div>
-      )}
+        <line className="base" x1={box.left} x2={box.left + box.width} y1={bottom} y2={bottom} />
+        <g className="grid">
+          <text x={box.left - 8} y={bottom + 18} textAnchor="end">reps</text>
+          {Array.from({ length: count }, (_, i) => range.from + i)
+            .filter((r) => (range.to - r) % (column < 21 ? 2 : 1) === 0)
+            .map((r) => (
+              <text key={r} x={x(r)} y={bottom + 18} textAnchor="middle" className={r === active && !bare ? "on" : undefined}>
+                {name(r)}
+              </text>
+            ))}
+          <text x={box.left - 8} y={barsAt} textAnchor="end">sets</text>
+          <line x1={box.left} x2={box.left + box.width} y1={barsAt} y2={barsAt} />
+          <text x={box.left} y={barsAt + 20}>Bars: your sets in the last 8 weeks</text>
+        </g>
+        <g className="bars">
+          {recent.map((n, i) => {
+            if (!n || i + 1 < range.from) return null;
+            const w = Math.min(24, column * 0.62);
+            const h = Math.max(3, (n / tallest) * BARS);
+            const r = Math.min(4, h, w / 2);
+            const left = x(i + 1) - w / 2;
+            return (
+              <path
+                key={i}
+                d={`M${left} ${barsAt}v${-(h - r)}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}v${h - r}Z`}
+              />
+            );
+          })}
+        </g>
+      </svg>
     </div>
   );
 }
